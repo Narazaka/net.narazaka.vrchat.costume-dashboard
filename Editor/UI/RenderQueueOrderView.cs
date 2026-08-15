@@ -61,6 +61,7 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
                 bindItem = BindItem,
                 itemsSource = items,
             };
+            list.selectionChanged += _ => RenderQueueOverlay.Highlight = SelectedRenderers().FirstOrDefault();
             list.style.flexGrow = 1;
             Add(list);
         }
