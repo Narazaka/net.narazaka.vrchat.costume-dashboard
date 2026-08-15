@@ -8,17 +8,19 @@ using UnityEngine.UIElements;
 namespace Narazaka.VRChat.CostumeDashboard.Editor
 {
     /// <summary>登録衣装のメッシュを実効 Render Queue 順に一列で並べ、ドラッグの並び順から
-    /// Render Queue を振り直すビュー。区切りで分けたグループごとに値の刻みを変えられる。
+    /// Render Queue を振り直すビュー。グループごとに「同一RQ」を指定できる。
     /// 「適用」が書き換えてしまうため、素体など衣装以外のメッシュは対象に含めない</summary>
     public class RenderQueueOrderView : VisualElement
     {
+        /// <summary>グループ見出し（Renderer == null）かメッシュ行。見出しは必ずグループの先頭に来る</summary>
         class Item
         {
             public Renderer Renderer;
-            public bool IsSeparator => Renderer == null;
+            public bool SameQueue;
+            public bool IsHeader => Renderer == null;
         }
 
-        public int Start = 2000;
+        public int Start = 2460;
         public int GroupStep = 10;
         public int InnerStep = 1;
         /// <summary>刻みの設定変更時。ウィンドウ側で SerializeField へ永続化する</summary>
@@ -37,8 +39,9 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             var toolbar = new VisualElement { style = { flexDirection = FlexDirection.Row, flexShrink = 0, flexWrap = Wrap.Wrap } };
             toolbar.Add(MakeStepField("開始値", () => Start, v => Start = v, "先頭グループの先頭メッシュに割り当てる Render Queue"));
             toolbar.Add(MakeStepField("グループ間", () => GroupStep, v => GroupStep = v, "グループの先頭どうしの間隔。既存 Render Queue からグループを復元する際の判定にも使う"));
-            toolbar.Add(MakeStepField("グループ内", () => InnerStep, v => InnerStep = v, "グループ内のメッシュどうしの間隔。0 にするとグループ全体が同一 Render Queue になる"));
-            toolbar.Add(new Button(InsertSeparator) { text = "区切りを挿入", tooltip = "選択行の下にグループの区切りを入れる" });
+            toolbar.Add(MakeStepField("グループ内", () => InnerStep, v => InnerStep = v, "グループ内のメッシュどうしの間隔。「同一RQ」のグループでは使わない"));
+            toolbar.Add(new Button(GroupSelection) { text = "選択を同一RQに", tooltip = "選択したメッシュを1つのグループに集めて同一 Render Queue にする。重ならない位置にあるメッシュは前後関係を決める必要がないのでまとめられる" });
+            toolbar.Add(new Button(SplitAtSelection) { text = "グループを分割", tooltip = "選択行から新しいグループを始める" });
             toolbar.Add(new Button(Restore) { text = "復元", tooltip = "現在の Render Queue から並びとグループを組み直す（編集中の並びは破棄される）" });
             toolbar.Add(new Button(Apply) { text = "適用", tooltip = "並び順から Render Queue を振り直す。スロット個別指定はワイルドカードより優先されるので残る" });
             Add(toolbar);
@@ -50,7 +53,7 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             {
                 fixedItemHeight = 22,
                 virtualizationMethod = CollectionVirtualizationMethod.DynamicHeight,
-                selectionType = SelectionType.Single,
+                selectionType = SelectionType.Multiple,
                 reorderable = true,
                 reorderMode = ListViewReorderMode.Animated,
                 showBorder = true,
@@ -85,51 +88,26 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
         public void Reconcile()
         {
             var alive = new HashSet<Renderer>(Collect().Select(entry => entry.Renderer));
-            var listed = items.Where(item => !item.IsSeparator && item.Renderer != null).Select(item => item.Renderer);
+            var listed = items.Where(item => !item.IsHeader && item.Renderer != null).Select(item => item.Renderer);
             if (alive.Except(listed).Any())
             {
                 Restore();
                 return;
             }
-            if (items.RemoveAll(item => !item.IsSeparator && (item.Renderer == null || !alive.Contains(item.Renderer))) == 0) return;
-            UpdateStatus();
-            list.Rebuild();
+            if (items.RemoveAll(item => !item.IsHeader && (item.Renderer == null || !alive.Contains(item.Renderer))) == 0) return;
+            Rebuild();
         }
 
         /// <summary>現在の Render Queue から並びとグループを組み直す</summary>
         void Restore()
         {
             items.Clear();
-            var groups = RenderQueueOrder.RestoreGroups(Collect(), GroupStep);
-            for (var i = 0; i < groups.Count; i++)
+            foreach (var group in RenderQueueOrder.RestoreGroups(Collect(), GroupStep))
             {
-                if (i > 0) items.Add(new Item());
-                foreach (var renderer in groups[i]) items.Add(new Item { Renderer = renderer });
+                items.Add(new Item { SameQueue = group.SameQueue });
+                foreach (var renderer in group.Members) items.Add(new Item { Renderer = renderer });
             }
-            UpdateStatus();
-            list.Rebuild();
-        }
-
-        void UpdateStatus()
-        {
-            var meshes = 0;
-            var groups = 0;
-            var inGroup = false;
-            foreach (var item in items)
-            {
-                if (item.IsSeparator)
-                {
-                    inGroup = false;
-                    continue;
-                }
-                meshes++;
-                if (!inGroup)
-                {
-                    groups++;
-                    inGroup = true;
-                }
-            }
-            statusLabel.text = $"登録衣装 {meshes} メッシュ / {groups} グループ（上ほど低い Render Queue = 奥）";
+            Rebuild();
         }
 
         List<(Renderer Renderer, int Queue)> Collect()
@@ -150,28 +128,72 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             return entries;
         }
 
-        void InsertSeparator()
+        IEnumerable<Renderer> SelectedRenderers() => list.selectedIndices
+            .OrderBy(index => index)
+            .Select(index => items[index])
+            .Where(item => !item.IsHeader && item.Renderer != null)
+            .Select(item => item.Renderer);
+
+        void GroupSelection()
         {
-            var index = list.selectedIndex;
-            items.Insert(index < 0 ? items.Count : index + 1, new Item());
+            var indices = list.selectedIndices.OrderBy(index => index).ToList();
+            var selected = indices.Select(index => items[index]).Where(item => !item.IsHeader).ToList();
+            if (selected.Count < 2)
+            {
+                statusLabel.text = "2つ以上のメッシュを選択してください";
+                return;
+            }
+
+            // 先頭の選択行より上は選択されていないので、取り除いても位置がずれない
+            var insertAt = indices.First();
+            items.RemoveAll(selected.Contains);
+
+            // 後続を巻き込まないよう、まとめたグループの直後は別グループにする
+            if (insertAt < items.Count && !items[insertAt].IsHeader) items.Insert(insertAt, new Item());
+            items.InsertRange(insertAt, new[] { new Item { SameQueue = true } }.Concat(selected));
+            Rebuild();
+        }
+
+        void SplitAtSelection()
+        {
+            var index = list.selectedIndices.OrderBy(i => i).FirstOrDefault(i => !items[i].IsHeader);
+            if (list.selectedIndices.Count() == 0 || items[index].IsHeader) return;
+            items.Insert(index, new Item());
+            Rebuild();
+        }
+
+        /// <summary>先頭は必ず見出しで、見出しが連続する（＝空のグループ）状態は残さない</summary>
+        void Rebuild()
+        {
+            if (items.Count > 0 && !items[0].IsHeader) items.Insert(0, new Item());
+            for (var i = items.Count - 1; i >= 0; i--)
+            {
+                if (!items[i].IsHeader) continue;
+                if (i == items.Count - 1 || items[i + 1].IsHeader) items.RemoveAt(i);
+            }
+            UpdateStatus();
             list.Rebuild();
+        }
+
+        void UpdateStatus()
+        {
+            var meshes = items.Count(item => !item.IsHeader);
+            var groups = items.Count(item => item.IsHeader);
+            statusLabel.text = $"登録衣装 {meshes} メッシュ / {groups} グループ（上ほど低い Render Queue = 奥）";
         }
 
         void Apply()
         {
-            var groups = new List<List<Renderer>>();
-            var current = new List<Renderer>();
+            var groups = new List<RenderQueueOrder.Group>();
             foreach (var item in items)
             {
-                if (item.IsSeparator)
+                if (item.IsHeader)
                 {
-                    if (current.Count > 0) groups.Add(current);
-                    current = new List<Renderer>();
+                    groups.Add(new RenderQueueOrder.Group { SameQueue = item.SameQueue });
                     continue;
                 }
-                if (item.Renderer != null) current.Add(item.Renderer);
+                if (item.Renderer != null && groups.Count > 0) groups[groups.Count - 1].Members.Add(item.Renderer);
             }
-            if (current.Count > 0) groups.Add(current);
 
             foreach (var pair in RenderQueueOrder.Assign(groups, Start, GroupStep, InnerStep))
             {
@@ -188,9 +210,9 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
         {
             element.Clear();
             var item = items[index];
-            if (item.IsSeparator)
+            if (item.IsHeader)
             {
-                BindSeparator(element, index);
+                BindHeader(element, item, index);
                 return;
             }
             if (item.Renderer == null) return;
@@ -204,12 +226,10 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
                 if (!expanded.Add(renderer)) expanded.Remove(renderer);
                 list.RefreshItem(index);
             })
-            { text = isExpanded ? "▼" : "▶", style = { width = 22, flexShrink = 0 } };
-            foldout.tooltip = "マテリアルスロットごとの個別指定";
+            { text = isExpanded ? "▼" : "▶", tooltip = "マテリアルスロットごとの個別指定", style = { width = 22, flexShrink = 0 } };
             header.Add(foldout);
 
-            var name = new Label(renderer.name + DisplayNames.RendererKindSuffix(renderer)) { style = { flexGrow = 1 } };
-            header.Add(name);
+            header.Add(new Label(renderer.name + DisplayNames.RendererKindSuffix(renderer)) { style = { flexGrow = 1 } });
 
             var summary = RenderQueueSetup.Summarize(renderer);
             var text = summary.Mixed ? "混在" : summary.AnySource ? $"{summary.Queue}*" : summary.Queue.ToString();
@@ -219,15 +239,31 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             if (isExpanded) AddSlotRows(element, renderer);
         }
 
-        void BindSeparator(VisualElement element, int index)
+        void BindHeader(VisualElement element, Item item, int index)
         {
-            var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
-            var line = new Label("──────── グループ区切り ────────")
+            var row = new VisualElement
             {
-                style = { flexGrow = 1, unityTextAlign = TextAnchor.MiddleCenter, color = new StyleColor(new Color(0.6f, 0.6f, 0.7f)) },
+                style =
+                {
+                    flexDirection = FlexDirection.Row,
+                    alignItems = Align.Center,
+                    backgroundColor = new StyleColor(new Color(0.32f, 0.27f, 0.38f, 0.35f)),
+                },
             };
-            row.Add(line);
-            row.Add(new Button(() => { items.RemoveAt(index); list.Rebuild(); }) { text = "×", style = { width = 22, flexShrink = 0 } });
+            var number = items.Take(index + 1).Count(i => i.IsHeader);
+            row.Add(new Label($"グループ {number}") { style = { flexGrow = 1, marginLeft = 4 } });
+
+            var sameQueue = new Toggle { text = "同一RQ", value = item.SameQueue, tooltip = "グループ内を刻まず全員を同じ Render Queue にする" };
+            sameQueue.RegisterValueChangedCallback(ev => item.SameQueue = ev.newValue);
+            sameQueue.style.flexShrink = 0;
+            row.Add(sameQueue);
+
+            // 先頭の見出しを消すと最初のグループが無くなるので消させない
+            if (index > 0)
+            {
+                row.Add(new Button(() => { items.RemoveAt(index); Rebuild(); })
+                { text = "×", tooltip = "前のグループと結合する", style = { width = 22, flexShrink = 0 } });
+            }
             element.Add(row);
         }
 

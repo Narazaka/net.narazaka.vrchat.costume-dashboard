@@ -24,7 +24,7 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
         [SerializeField] bool animatorFilterCostume;
 
         RenderQueueOrderView orderView;
-        [SerializeField] int orderStart = 2000;
+        [SerializeField] int orderStart = 2460;
         [SerializeField] int orderGroupStep = 10;
         [SerializeField] int orderInnerStep = 1;
 
