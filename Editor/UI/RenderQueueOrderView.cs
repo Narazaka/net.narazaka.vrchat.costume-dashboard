@@ -12,7 +12,9 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
     /// 「適用」が書き換えてしまうため、素体など衣装以外のメッシュは対象に含めない</summary>
     public class RenderQueueOrderView : VisualElement
     {
-        /// <summary>グループ見出し（Renderer == null）かメッシュ行。見出しは必ずグループの先頭に来る</summary>
+        /// <summary>グループ見出し（Renderer == null）かメッシュ行。見出しは必ずグループの先頭に来る。
+        /// items はレイヤーパネルと同じ表示順（上ほど高い Render Queue = 手前）で持ち、
+        /// 先頭を最も低い Render Queue とする RenderQueueOrder との間で前後を反転する</summary>
         class Item
         {
             public Renderer Renderer;
@@ -103,10 +105,10 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
         void Restore()
         {
             items.Clear();
-            foreach (var group in RenderQueueOrder.RestoreGroups(Collect(), GroupStep))
+            foreach (var group in Enumerable.Reverse(RenderQueueOrder.RestoreGroups(Collect(), GroupStep)))
             {
                 items.Add(new Item { SameQueue = group.SameQueue });
-                foreach (var renderer in group.Members) items.Add(new Item { Renderer = renderer });
+                foreach (var renderer in Enumerable.Reverse(group.Members)) items.Add(new Item { Renderer = renderer });
             }
             Rebuild();
         }
@@ -180,7 +182,7 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
         {
             var meshes = items.Count(item => !item.IsHeader);
             var groups = items.Count(item => item.IsHeader);
-            statusLabel.text = $"登録衣装 {meshes} メッシュ / {groups} グループ（上ほど低い Render Queue = 奥）";
+            statusLabel.text = $"登録衣装 {meshes} メッシュ / {groups} グループ（上ほど高い Render Queue = 手前）";
         }
 
         void Apply()
@@ -195,6 +197,8 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
                 }
                 if (item.Renderer != null && groups.Count > 0) groups[groups.Count - 1].Members.Add(item.Renderer);
             }
+            groups.Reverse();
+            foreach (var group in groups) group.Members.Reverse();
 
             foreach (var pair in RenderQueueOrder.Assign(groups, Start, GroupStep, InnerStep))
             {
@@ -251,7 +255,8 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
                     backgroundColor = new StyleColor(new Color(0.32f, 0.27f, 0.38f, 0.35f)),
                 },
             };
-            var number = items.Take(index + 1).Count(i => i.IsHeader);
+            // 番号は Render Queue の低い方＝下から数える（表示は上ほど手前なので上から数えると逆になる）
+            var number = items.Count(item => item.IsHeader) - items.Take(index + 1).Count(item => item.IsHeader) + 1;
             row.Add(new Label($"グループ {number}") { style = { flexGrow = 1, marginLeft = 4 } });
 
             var sameQueue = new Toggle { text = "同一RQ", value = item.SameQueue, tooltip = "グループ内を刻まず全員を同じ Render Queue にする" };
@@ -263,7 +268,7 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             if (index > 0)
             {
                 row.Add(new Button(() => { items.RemoveAt(index); Rebuild(); })
-                { text = "×", tooltip = "前のグループと結合する", style = { width = 22, flexShrink = 0 } });
+                { text = "×", tooltip = "上のグループと結合する", style = { width = 22, flexShrink = 0 } });
             }
             element.Add(row);
         }
