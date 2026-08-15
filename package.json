@@ -11,7 +11,7 @@
   "unity": "2022.3",
   "vpmDependencies": {
     "net.narazaka.vrchat.avatar-menu-creater-for-ma": ">=1.38.2",
-    "net.narazaka.vrchat.change-render-queue": ">=1.0.5",
+    "net.narazaka.vrchat.change-render-queue": ">=1.1.0",
     "com.vrchat.avatars": ">=3.10.3"
   }
 }
