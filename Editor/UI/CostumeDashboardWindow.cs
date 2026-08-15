@@ -23,6 +23,11 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
         [SerializeField] bool animatorAnalyzeAvatar;
         [SerializeField] bool animatorFilterCostume;
 
+        RenderQueueOrderView orderView;
+        [SerializeField] int orderStart = 2000;
+        [SerializeField] int orderGroupStep = 10;
+        [SerializeField] int orderInnerStep = 1;
+
         readonly HashSet<int> checkedMeshes = new HashSet<int>();
 
         /// <summary>Renderer instanceID -> ユーザーが明示選択したフェード枠。エントリなし = 推奨枠に従う</summary>
@@ -75,10 +80,11 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
 
         static readonly List<string> FrameChoices = new List<string> { "推奨", "main", "alpha", "3rd", "2nd" };
 
-        /// <summary>表示: メッシュ（既定、衣装 > メッシュ > スロット） / AO ME（衣装 > グループ > メッシュ > スロット） / Animator（layer作用説明）</summary>
-        internal enum DashboardViewMode { Mesh, Group, Animator }
+        /// <summary>表示: メッシュ（既定、衣装 > メッシュ > スロット） / AO ME（衣装 > グループ > メッシュ > スロット）
+        /// / RQ順（アバター全メッシュを Render Queue 順に並べ替え） / Animator（layer作用説明）</summary>
+        internal enum DashboardViewMode { Mesh, Group, Order, Animator }
 
-        static readonly string[] ViewModeChoices = { "メッシュ", "AO ME", "Animator" };
+        static readonly string[] ViewModeChoices = { "メッシュ", "AO ME", "RQ順", "Animator" };
 
         internal enum RowKind { Costume, Group, Mesh, Slot }
 
@@ -157,9 +163,21 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             };
             animatorView.style.flexGrow = 1;
             root.Add(animatorView);
+
+            orderView = new RenderQueueOrderView { Start = orderStart, GroupStep = orderGroupStep, InnerStep = orderInnerStep };
+            orderView.StateChanged = () =>
+            {
+                orderStart = orderView.Start;
+                orderGroupStep = orderView.GroupStep;
+                orderInnerStep = orderView.InnerStep;
+            };
+            orderView.Applied = Refresh;
+            orderView.style.flexGrow = 1;
+            root.Add(orderView);
             UpdateViewMode();
 
             Refresh();
+            RefreshOrderView();
         }
 
         void SetViewMode(DashboardViewMode mode)
@@ -167,15 +185,24 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             viewMode = mode;
             UpdateViewMode();
             Refresh();
+            RefreshOrderView();
+        }
+
+        /// <summary>RQ順ビューの並びは編集中のユーザーの作業内容なので、Refresh（フォーカス時にも走る）では
+        /// 触らない。ビューを開いたときだけ現在の Render Queue から組み直す（以後は「復元」ボタン）</summary>
+        void RefreshOrderView()
+        {
+            if (viewMode == DashboardViewMode.Order) orderView.Refresh(costumeRoots);
         }
 
         /// <summary>対象ビューのみ表示する（切替UIのハイライトは GUILayout.Toolbar が描画）</summary>
         void UpdateViewMode()
         {
-            var animator = viewMode == DashboardViewMode.Animator;
-            tree.style.display = animator ? DisplayStyle.None : DisplayStyle.Flex;
-            baseMeshContainer.style.display = animator ? DisplayStyle.None : DisplayStyle.Flex;
-            animatorView.style.display = animator ? DisplayStyle.Flex : DisplayStyle.None;
+            var tree_ = viewMode == DashboardViewMode.Mesh || viewMode == DashboardViewMode.Group;
+            tree.style.display = tree_ ? DisplayStyle.Flex : DisplayStyle.None;
+            baseMeshContainer.style.display = tree_ ? DisplayStyle.Flex : DisplayStyle.None;
+            animatorView.style.display = viewMode == DashboardViewMode.Animator ? DisplayStyle.Flex : DisplayStyle.None;
+            orderView.style.display = viewMode == DashboardViewMode.Order ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         void OnFocus()
@@ -240,6 +267,12 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             if (viewMode == DashboardViewMode.Animator)
             {
                 animatorView.Refresh(costumeRoots);
+                return;
+            }
+            if (viewMode == DashboardViewMode.Order)
+            {
+                orderView.Reconcile();
+                RenderQueueOverlay.Invalidate(AvatarRoots());
                 return;
             }
             // AO ME列/Toggle✓ 判定用キャッシュは Refresh 単位で作り直す（bind ごとの再計算・全体走査を避けるため）
