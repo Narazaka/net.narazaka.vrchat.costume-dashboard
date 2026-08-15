@@ -233,6 +233,9 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
 
         void Refresh()
         {
+            // 破棄済みの衣装を残すと、行の表示（GetComponentsInChildren 等）が
+            // MissingReferenceException を吐き続ける
+            costumeRoots.RemoveAll(costume => costume == null);
             RebuildCostumeList();
             if (viewMode == DashboardViewMode.Animator)
             {
