@@ -8,7 +8,8 @@
         "AvatarMenuCreatorForMA.Components",
         "AvatarMenuCreatorForMA.Collections",
         "Narazaka.VRChat.ChangeRenderQueue",
-        "nadena.dev.modular-avatar.core"
+        "nadena.dev.modular-avatar.core",
+        "nadena.dev.ndmf"
     ],
     "includePlatforms": [
         "Editor"

@@ -122,6 +122,19 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             toolbar.Add(toggleMenuButton);
             toolbar.Add(new Button(CreateChooseMenuBulk) { text = "色変えメニュー作成" });
             toolbar.Add(new Button(BSSyncBulk) { text = "BS一括設定", tooltip = "チェックがあればそのメッシュのみ、無ければ全登録衣装の全メッシュに BlendShape Sync を設定（対象外はスキップ）" });
+            var overlayToggle = new Toggle
+            {
+                text = "RQ可視化",
+                value = RenderQueueOverlay.Enabled,
+                tooltip = "元の見た目の上に、実効 Render Queue のグラデーション（青=低い / 赤=高い、同一値は同色）を重ねる。深度を無視した加算合成なので、隠れているメッシュのシルエットも見え、重なった箇所ほど明るくなる。選択中のメッシュは白",
+            };
+            overlayToggle.style.flexShrink = 0;
+            overlayToggle.RegisterValueChangedCallback(ev =>
+            {
+                RenderQueueOverlay.Invalidate(AvatarRoots());
+                RenderQueueOverlay.SetEnabled(ev.newValue);
+            });
+            toolbar.Add(overlayToggle);
             root.Add(toolbar);
 
             costumeListContainer = new VisualElement { style = { flexShrink = 0 } };
@@ -131,6 +144,8 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             root.Add(baseMeshContainer);
 
             tree = BuildTree();
+            tree.selectionChanged += items =>
+                RenderQueueOverlay.Highlight = items.OfType<Row>().Select(r => r.Renderer).FirstOrDefault(r => r != null);
             tree.style.flexGrow = 1;
             root.Add(tree);
 
@@ -176,7 +191,15 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
         void OnDisable()
         {
             SceneVisibilityManager.visibilityChanged -= OnSceneVisibilityChanged;
+            RenderQueueOverlay.SetEnabled(false);
         }
+
+        List<GameObject> AvatarRoots() => costumeRoots
+            .Where(c => c != null)
+            .Select(AvatarUtil.FindAvatarRoot)
+            .Where(a => a != null)
+            .Distinct()
+            .ToList();
 
         /// <summary>Hierarchy 側の目アイコン操作にも追従する（再スキャン不要なのでセル再バインドのみ）</summary>
         void OnSceneVisibilityChanged()
@@ -226,18 +249,14 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             RebuildBaseMeshList();
             tree.SetRootItems(BuildTreeItems());
             tree.Rebuild();
+            RenderQueueOverlay.Invalidate(AvatarRoots());
         }
 
         /// <summary>登録済み衣装の属するアバタールートごとに、全 AvatarToggleMenuCreator と対象パス集合を1回だけ収集する</summary>
         void RebuildToggleMenuTargetsCache()
         {
             toggleMenuTargetsCache.Clear();
-            var avatarRoots = costumeRoots
-                .Where(c => c != null)
-                .Select(AvatarUtil.FindAvatarRoot)
-                .Where(a => a != null)
-                .Distinct();
-            foreach (var avatarRoot in avatarRoots)
+            foreach (var avatarRoot in AvatarRoots())
             {
                 toggleMenuTargetsCache[avatarRoot.GetInstanceID()] = ToggleMenuSetup.CollectMenuTargets(avatarRoot);
             }

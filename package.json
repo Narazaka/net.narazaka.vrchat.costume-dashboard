@@ -12,6 +12,7 @@
   "vpmDependencies": {
     "net.narazaka.vrchat.avatar-menu-creater-for-ma": ">=1.38.2",
     "net.narazaka.vrchat.change-render-queue": ">=1.1.0",
-    "com.vrchat.avatars": ">=3.10.3"
+    "com.vrchat.avatars": ">=3.10.3",
+    "nadena.dev.ndmf": ">=1.5.0"
   }
 }
