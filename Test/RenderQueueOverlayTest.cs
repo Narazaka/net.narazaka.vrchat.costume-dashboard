@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -6,47 +7,68 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor.Test
     public class RenderQueueOverlayTest
     {
         [Test]
-        public void QueueColor_SameQueue_SameColor()
+        public void QueueColor_SameStep_SameColor()
         {
-            Assert.That(RenderQueueOverlay.QueueColor(2450, 2000, 2500),
-                Is.EqualTo(RenderQueueOverlay.QueueColor(2450, 2000, 2500)));
+            Assert.That(RenderQueueOverlay.QueueColor(2, 5), Is.EqualTo(RenderQueueOverlay.QueueColor(2, 5)));
         }
 
         [Test]
-        public void QueueColor_HigherQueue_ShiftsTowardRed()
+        public void QueueColor_HigherStep_ShiftsTowardRed()
         {
-            var low = RenderQueueOverlay.QueueColor(2000, 2000, 2500);
-            var high = RenderQueueOverlay.QueueColor(2500, 2000, 2500);
+            var low = RenderQueueOverlay.QueueColor(0, 5);
+            var high = RenderQueueOverlay.QueueColor(4, 5);
             Assert.That(low.b, Is.GreaterThan(low.r));
             Assert.That(high.r, Is.GreaterThan(high.b));
         }
 
         [Test]
-        public void QueueColor_AllSameQueue_UsesLowEnd()
+        public void QueueColor_SingleStep_UsesLowEnd()
         {
-            var uniform = RenderQueueOverlay.QueueColor(2000, 2000, 2000);
-            Assert.That(uniform, Is.EqualTo(RenderQueueOverlay.QueueColor(2000, 2000, 2500)));
+            Assert.That(RenderQueueOverlay.QueueColor(0, 1), Is.EqualTo(RenderQueueOverlay.QueueColor(0, 5)));
         }
 
         [Test]
-        public void QueueColor_LeavesOriginalFaintlyVisible()
+        public void QueueColor_UsesOpacity()
         {
-            var color = RenderQueueOverlay.QueueColor(2250, 2000, 2500);
-            Assert.That(color.a, Is.LessThan(1f));
+            var previous = RenderQueueOverlay.Opacity;
+            try
+            {
+                RenderQueueOverlay.Opacity = 0.4f;
+                Assert.That(RenderQueueOverlay.QueueColor(1, 3).a, Is.EqualTo(0.4f).Within(0.001f));
+            }
+            finally
+            {
+                RenderQueueOverlay.Opacity = previous;
+            }
         }
 
         [Test]
-        public void QueueColor_BrightnessRisesWithQueue()
+        public void QueueColor_BrightnessRisesWithStep()
         {
             // 色相だけでは高低の順序が読めないため、明度でも単調に符号化する
             var previous = -1f;
-            foreach (var queue in new[] { 2000, 2125, 2250, 2375, 2500 })
+            for (var step = 0; step < 5; step++)
             {
-                Color.RGBToHSV(RenderQueueOverlay.QueueColor(queue, 2000, 2500), out _, out var saturation, out var value);
-                Assert.That(saturation, Is.EqualTo(1f).Within(0.001f), $"queue={queue}");
-                Assert.That(value, Is.GreaterThan(previous), $"queue={queue}");
+                Color.RGBToHSV(RenderQueueOverlay.QueueColor(step, 5), out _, out var saturation, out var value);
+                Assert.That(saturation, Is.EqualTo(1f).Within(0.001f), $"step={step}");
+                Assert.That(value, Is.GreaterThan(previous), $"step={step}");
                 previous = value;
             }
+        }
+
+        [Test]
+        public void QueueColor_IgnoresHowFarApartTheQueueValuesAre()
+        {
+            // 2460,2461,2462 のように詰まっていても、値が離れていても同じ配色になる
+            var steps = Enumerable.Range(0, 3).Select(step => RenderQueueOverlay.QueueColor(step, 3)).ToArray();
+            Assert.That(steps[0], Is.Not.EqualTo(steps[1]));
+            Assert.That(steps[1], Is.Not.EqualTo(steps[2]));
+
+            // 段が等間隔に配色されていること（色相は 1.0 が 0.0 へ折り返すので明度で見る）
+            Color.RGBToHSV(steps[0], out _, out _, out var low);
+            Color.RGBToHSV(steps[1], out _, out _, out var middle);
+            Color.RGBToHSV(steps[2], out _, out _, out var high);
+            Assert.That(middle - low, Is.EqualTo(high - middle).Within(0.001f));
         }
 
         [Test]

@@ -26,8 +26,9 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
         /// <summary>アバター本体の描画（通常は 3000 以下）より後になるよう十分高い位置から始める</summary>
         const int OverlayQueueStart = 3500;
 
-        /// <summary>縞の内側での不透明度。縞の隙間では元の見た目がそのまま見える</summary>
-        const float OverlayOpacity = 0.8f;
+        /// <summary>塗りの不透明度。縞の隙間では元の見た目がそのまま見える。
+        /// 変更しても色は再計算されないので、呼び出し側は続けて Invalidate すること</summary>
+        public static float Opacity = 0.8f;
 
         static PreviewSession session;
         static IDisposable registration;
@@ -120,28 +121,27 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             var overlays = new Dictionary<Renderer, (Color, int, int)>();
             if (queues.Count == 0) return overlays;
 
-            var min = queues.Values.Min();
-            var max = queues.Values.Max();
-            var groups = queues.Values.Distinct().OrderBy(queue => queue).ToList();
+            var steps = queues.Values.Distinct().OrderBy(queue => queue).ToList();
 
             // プロキシの再構築で番号が入れ替わるとグループの同一性が崩れるため InstanceID 順で安定させる
             var ordered = queues.OrderBy(pair => pair.Key.GetInstanceID()).ToList();
             for (var i = 0; i < ordered.Count; i++)
             {
-                var queue = ordered[i].Value;
-                overlays[ordered[i].Key] = (QueueColor(queue, min, max), groups.IndexOf(queue), i);
+                var step = steps.IndexOf(ordered[i].Value);
+                overlays[ordered[i].Key] = (QueueColor(step, steps.Count), step, i);
             }
             return overlays;
         }
 
-        /// <summary>同一 Render Queue は同一色、max == min のときは全て低い側の色。
+        /// <summary>Render Queue の値そのものではなく、実際に使われている値の何段目かで配色する。
+        /// 値の離れ方に意味は無く、1刻みで多数が集中していると値基準では色が潰れて区別できないため。
         /// 色相を一周させる虹色は順序として読めない（青と緑のどちらが上か直感が働かない）ため、
         /// 青→紫→赤の短い弧に色域を絞り、同時に明度も単調に上げて高低を二重に符号化する</summary>
-        public static Color QueueColor(int queue, int min, int max)
+        public static Color QueueColor(int step, int stepCount)
         {
-            var t = max > min ? Mathf.InverseLerp(min, max, queue) : 0f;
+            var t = stepCount > 1 ? (float)step / (stepCount - 1) : 0f;
             var color = Color.HSVToRGB(Mathf.Lerp(0.62f, 1f, t), 1f, Mathf.Lerp(0.5f, 1f, t));
-            color.a = OverlayOpacity;
+            color.a = Opacity;
             return color;
         }
 
@@ -276,7 +276,7 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
 
                 // 元のマテリアルにも効いてしまうため、単色を塗る段のスロットにだけ適用する
                 var block = original != null && original == Highlight ? HighlightBlock : null;
-                if (block != null) block.SetColor("_Color", new Color(1f, 1f, 1f, OverlayOpacity));
+                if (block != null) block.SetColor("_Color", new Color(1f, 1f, 1f, Opacity));
                 var solidStart = SubMeshCount * (SolidStage + 1);
                 for (var i = solidStart; i < solidStart + SubMeshCount; i++) proxy.SetPropertyBlock(block, i);
             }

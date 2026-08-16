@@ -23,6 +23,8 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
         [SerializeField] bool animatorAnalyzeAvatar;
         [SerializeField] bool animatorFilterCostume;
 
+        [SerializeField] float overlayOpacity = 0.8f;
+
         RenderQueueOrderView orderView;
         [SerializeField] int orderStart = 2460;
         [SerializeField] int orderGroupStep = 10;
@@ -141,6 +143,22 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
                 RenderQueueOverlay.SetEnabled(ev.newValue);
             });
             toolbar.Add(overlayToggle);
+            RenderQueueOverlay.Opacity = overlayOpacity;
+            var opacitySlider = new Slider("濃さ", 0.1f, 1f)
+            {
+                value = overlayOpacity,
+                showInputField = true,
+                tooltip = "RQ可視化 の塗りの不透明度。下げるほど元の見た目が透けて見える",
+                style = { width = 190, flexShrink = 0 },
+            };
+            opacitySlider.labelElement.style.minWidth = 32;
+            opacitySlider.RegisterValueChangedCallback(ev =>
+            {
+                overlayOpacity = ev.newValue;
+                RenderQueueOverlay.Opacity = ev.newValue;
+                RenderQueueOverlay.Invalidate(AvatarRoots());
+            });
+            toolbar.Add(opacitySlider);
             root.Add(toolbar);
 
             costumeListContainer = new VisualElement { style = { flexShrink = 0 } };
