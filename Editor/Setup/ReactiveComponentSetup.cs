@@ -1,9 +1,9 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using nadena.dev.modular_avatar.core;
+using nadena.dev.modular_avatar.core.vertex_filters;
 
 namespace Narazaka.VRChat.CostumeDashboard.Editor
 {
@@ -63,15 +63,12 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor
             return moved;
         }
 
-        /// <summary>MA の Vertex Filter タグインターフェース。MA 内部 (internal) なのでリフレクションで引く</summary>
-        static readonly Type VertexFilterInterface = typeof(ModularAvatarMeshCutter).Assembly
-            .GetType("nadena.dev.modular_avatar.core.vertex_filters.IVertexFilterBehavior");
-
-        /// <summary>Mesh Cutter が参照する同一 GameObject 上の Vertex Filter 群</summary>
+        /// <summary>Mesh Cutter が参照する同一 GameObject 上の Vertex Filter 群。
+        /// 共通のタグインターフェースは MA 内部 (internal) で版により名前が違うため、名前空間で見分ける</summary>
         static Component[] VertexFilters(GameObject host) =>
-            VertexFilterInterface == null
-                ? new Component[0]
-                : host.GetComponents<Component>().Where(c => VertexFilterInterface.IsInstanceOfType(c)).ToArray();
+            host.GetComponents<Component>()
+                .Where(c => c != null && c.GetType().Namespace == typeof(VertexFilterByShapeComponent).Namespace)
+                .ToArray();
 
         /// <summary>値ごと dest へ複製して元を削除する</summary>
         static Component MoveComponent(Component comp, GameObject dest)

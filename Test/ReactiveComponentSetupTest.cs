@@ -132,6 +132,17 @@ namespace Narazaka.VRChat.CostumeDashboard.Editor.Test
         }
 
         [Test]
+        public void Remove_MeshCutter_NotRelocated_DeletesVertexFilters()
+        {
+            var comp = mesh.AddComponent<ModularAvatarMeshCutter>();
+            mesh.AddComponent<VertexFilterByShapeComponent>();
+
+            ReactiveComponentSetup.Remove(comp, costume);
+
+            Assert.That(mesh.GetComponent<VertexFilterByShapeComponent>() == null, Is.True);
+        }
+
+        [Test]
         public void Remove_NotRelocated_DeletesComponentOnly_ReturnsNull()
         {
             var comp = mesh.AddComponent<ModularAvatarShapeChanger>();
